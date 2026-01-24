@@ -1,0 +1,8 @@
+.metric-value {
+  font-size: 1.1rem;
+  margin-bottom: 0.25rem;
+}
+button[title="Popover"] {
+  font-size: 0.75rem;
+  padding: 0.1rem 0.3rem;
+}
