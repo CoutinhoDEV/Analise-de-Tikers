@@ -42,3 +42,9 @@ CREATE TABLE audit_log (
     timestamp TEXT NOT NULL,
     payload_json TEXT NOT NULL
 );
+
+CREATE TABLE imported_files (
+    fingerprint TEXT PRIMARY KEY,
+    filename TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);

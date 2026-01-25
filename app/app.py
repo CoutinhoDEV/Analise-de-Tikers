@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+import hashlib
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -43,6 +44,39 @@ FORM_FIELDS = [
 
 HIGH_PRIORITY_FIELDS = ["preco", "lpa", "vpa", "ticker"]
 
+IMPORT_PRIORITY = {
+    "excel_mapped": 4,
+    "txt_kv": 3,
+    "pdf_regex": 2,
+    "ocr_regex": 1,
+}
+
+ALIAS_MAP = {
+    "dividendos": "dividendos_anuais",
+    "dividendos_anuais": "dividendos_anuais",
+    "d1": "d1",
+    "preço": "preco",
+    "preco": "preco",
+    "lpa": "lpa",
+    "vpa": "vpa",
+    "roe": "roe",
+    "ebit": "ebit",
+    "ebitda": "ebitda",
+    "valor_mercado": "valor_mercado",
+    "divida_liquida": "divida_liquida",
+    "caixa": "caixa",
+    "capital_investido": "capital_investido",
+    "receita": "receita",
+    "tmr": "tmr",
+    "margem_seguranca": "margem_seguranca",
+    "ticker": "ticker",
+    "name": "name",
+    "sector": "sector",
+    "subsector": "subsector",
+    "segment": "segment",
+    "notes": "notes",
+}
+
 
 def load_styles() -> None:
     css_path = Path(__file__).with_name("styles.css")
@@ -54,6 +88,62 @@ def build_metrics_table(metrics: Dict[str, Any]) -> str:
         f"<tr><td>{key}</td><td>{value}</td></tr>" for key, value in metrics.items()
     )
     return f"<table><tr><th>Métrica</th><th>Valor</th></tr>{rows}</table>"
+
+
+def file_fingerprint(file_bytes: bytes) -> str:
+    return hashlib.sha256(file_bytes).hexdigest()
+
+
+def format_autofill_value(key: str, value: Any) -> str:
+    if value is None:
+        return ""
+    if key == "margem_seguranca":
+        try:
+            numeric = float(str(value).replace(",", "."))
+        except ValueError:
+            return str(value)
+        if 0 < numeric <= 1:
+            return str(round(numeric * 100, 4))
+        return str(numeric)
+    return str(value)
+
+
+def merge_extractions(
+    extractions: List[Dict[str, Any]],
+) -> Tuple[Dict[str, Any], Dict[str, Dict[str, str]], Dict[str, Dict[str, Any]]]:
+    merged: Dict[str, Any] = {}
+    provenance: Dict[str, Dict[str, str]] = {}
+    merged_evidence: Dict[str, Dict[str, Any]] = {}
+    scores: Dict[str, Tuple[int, float]] = {}
+    for item in extractions:
+        fields = item.get("fields", {})
+        evidence = item.get("evidence", {})
+        filename = item.get("filename", "")
+        method = item.get("method", "")
+        priority = IMPORT_PRIORITY.get(method, 0)
+        for raw_key, value in fields.items():
+            canonical = ALIAS_MAP.get(raw_key, raw_key)
+            if canonical not in FORM_FIELDS:
+                continue
+            confidence = float(evidence.get(raw_key, {}).get("confidence", 0.5))
+            score = (priority, confidence)
+            current = scores.get(canonical)
+            if current is None or score > current:
+                merged[canonical] = value
+                scores[canonical] = score
+                provenance[canonical] = {
+                    "source_file": filename,
+                    "method": method,
+                }
+                merged_evidence[canonical] = evidence.get(raw_key, {})
+            elif score == current and not merged.get(canonical) and value:
+                merged[canonical] = value
+                provenance[canonical] = {
+                    "source_file": filename,
+                    "method": method,
+                }
+                merged_evidence[canonical] = evidence.get(raw_key, {})
+    return merged, provenance, merged_evidence
 
 
 def render_brand() -> None:
@@ -81,6 +171,12 @@ def initialize_session_state() -> None:
     st.session_state.setdefault("last_import_signature", "")
     st.session_state.setdefault("import_evidence", {})
     st.session_state.setdefault("import_missing", {})
+    st.session_state.setdefault("processed_fingerprints", set())
+    st.session_state.setdefault("import_log", [])
+    st.session_state.setdefault("import_provenance", {})
+    st.session_state.setdefault("xlsx_mappings", {})
+    st.session_state.setdefault("persistent_fingerprints_loaded", False)
+    st.session_state.setdefault("persistent_fingerprints", set())
 
 
 def apply_imported_values(
@@ -90,7 +186,7 @@ def apply_imported_values(
 ) -> None:
     for key, value in values.items():
         if key in FORM_FIELDS and (overwrite or not st.session_state.get(key)):
-            st.session_state[key] = str(value)
+            st.session_state[key] = format_autofill_value(key, value)
     st.session_state["import_evidence"] = evidence
 
 
@@ -172,95 +268,214 @@ def main() -> None:
     if asset_class != st.session_state.asset_class_sidebar:
         st.session_state.asset_class_sidebar = asset_class
     overwrite_imports = st.sidebar.toggle("Sobrescrever campos já preenchidos ao importar", value=False)
+    avoid_persistent = st.sidebar.toggle(
+        "Evitar reprocessar arquivos já importados anteriormente (persistente)", value=False
+    )
 
     small_caps = False
     if asset_class == "Ação":
         small_caps = st.sidebar.toggle("Small Caps BR (market cap R$ 1,5B–10B)")
 
     st.subheader("Entrada de dados")
-    upload = st.file_uploader(
-        "Importar arquivo (.xlsx, .txt, .pdf, .png, .jpg, .jpeg, .webp)",
+    uploads = st.file_uploader(
+        "Importar arquivos (.xlsx, .txt, .pdf, .png, .jpg, .jpeg, .webp)",
         type=["xlsx", "txt", "pdf", "png", "jpg", "jpeg", "webp"],
+        accept_multiple_files=True,
     )
 
     imported_data: Dict[str, Any] = {}
     import_evidence: Dict[str, Dict[str, Any]] = {}
     import_errors: List[str] = []
-    if upload is not None:
-        signature = f"{upload.name}-{upload.size}"
-        if upload.name.endswith(".xlsx"):
-            df = importers.import_excel(upload)
-            st.dataframe(df.head())
-            mapping_fields = [
-                "ticker",
-                "name",
-                "sector",
-                "subsector",
-                "segment",
-                "preco",
-                "lpa",
-                "vpa",
-                "dividendos_anuais",
-                "ebit",
-                "ebitda",
-                "valor_mercado",
-                "divida_liquida",
-                "caixa",
-                "capital_investido",
-                "receita",
-                "roe",
-            ]
-            mapping: Dict[str, str] = {}
-            st.write("Mapeie as colunas para os campos desejados:")
-            for field in mapping_fields:
-                mapping[field] = st.selectbox(f"Coluna para {field}", ["--"] + list(df.columns))
-            if st.button("Aplicar mapeamento"):
-                cleaned_mapping = {k: v for k, v in mapping.items() if v != "--"}
-                imported_data = importers.map_excel_row(df, cleaned_mapping)
-                for field, column in cleaned_mapping.items():
-                    value = imported_data.get(field, "")
-                    if value != "":
-                        import_evidence[field] = {
-                            "value": value,
-                            "confidence": 0.9,
-                            "source": "xlsx",
-                            "snippet": f"{column}: {value}",
-                        }
-        elif upload.name.endswith(".txt"):
-            content = upload.read().decode("utf-8")
-            imported_data, import_evidence = importers.import_txt(content)
-            st.text_area("Pré-visualização", value=content, height=200)
-        elif upload.name.endswith(".pdf"):
-            text, extracted, import_evidence = importers.import_pdf(upload.read())
-            st.text_area("Texto extraído", value=text[:2000], height=200)
-            imported_data = {**extracted}
-        else:
-            text, extracted, import_evidence, error = importers.import_image(upload.read())
-            if error:
-                import_errors.append(
-                    f"{error} Instale o Tesseract OCR e configure o PATH no Windows."
-                )
-            st.text_area("Texto extraído (OCR)", value=text[:2000], height=200)
-            imported_data = {**extracted}
+    extractions: List[Dict[str, Any]] = []
 
-        if signature != st.session_state.last_import_signature:
-            mapped_values: Dict[str, Any] = {}
-            for key, value in imported_data.items():
-                if key == "dividendos":
-                    confidence = float(import_evidence.get("dividendos", {}).get("confidence", 0))
-                    if confidence < 0.7:
-                        mapped_values["d1"] = value
-                    else:
-                        mapped_values["dividendos_anuais"] = value
+    if avoid_persistent and not st.session_state.persistent_fingerprints_loaded:
+        with storage.get_connection() as conn:
+            storage.ensure_imported_files_table(conn)
+            st.session_state.persistent_fingerprints = set(storage.load_imported_files(conn))
+        st.session_state.persistent_fingerprints_loaded = True
+
+    if uploads:
+        for upload in uploads:
+            file_bytes = upload.read()
+            fingerprint = file_fingerprint(file_bytes)
+            filetype = importers.detect_file_type(upload.name, file_bytes)
+            already_logged = any(
+                entry["fingerprint"] == fingerprint for entry in st.session_state.import_log
+            )
+            already_processed = fingerprint in st.session_state.processed_fingerprints
+            if avoid_persistent and fingerprint in st.session_state.persistent_fingerprints:
+                already_processed = True
+
+            log_entry = {
+                "filename": upload.name,
+                "fingerprint": fingerprint,
+                "status": "",
+                "filetype": filetype,
+                "processed_at": datetime.now().isoformat(),
+                "extracted_keys": [],
+                "errors": "",
+                "text_snippet": "",
+                "extracted_fields": {},
+            }
+
+            if already_processed:
+                if already_logged:
+                    continue
+                log_entry["status"] = "skipped_duplicate"
+                st.session_state.import_log.append(log_entry)
+                continue
+
+            try:
+                if filetype == "xlsx":
+                    df = importers.import_excel(file_bytes)
+                    st.dataframe(df.head())
+                    mapping_fields = [
+                        "ticker",
+                        "name",
+                        "sector",
+                        "subsector",
+                        "segment",
+                        "preco",
+                        "lpa",
+                        "vpa",
+                        "dividendos_anuais",
+                        "ebit",
+                        "ebitda",
+                        "valor_mercado",
+                        "divida_liquida",
+                        "caixa",
+                        "capital_investido",
+                        "receita",
+                        "roe",
+                    ]
+                    mapping: Dict[str, str] = {}
+                    st.write(f"Mapeie as colunas para {upload.name}:")
+                    for field in mapping_fields:
+                        key = f"map_{upload.name}_{field}"
+                        mapping[field] = st.selectbox(
+                            f"Coluna para {field} ({upload.name})",
+                            ["--"] + list(df.columns),
+                            key=key,
+                        )
+                    cleaned_mapping = {k: v for k, v in mapping.items() if v != "--"}
+                    if not cleaned_mapping:
+                        raise ValueError("Mapeamento não definido para o arquivo Excel.")
+                    imported_data = importers.map_excel_row(df, cleaned_mapping)
+                    for field, column in cleaned_mapping.items():
+                        value = imported_data.get(field, "")
+                        if value != "":
+                            import_evidence[field] = {
+                                "value": value,
+                                "confidence": 0.9,
+                                "source": "xlsx",
+                                "snippet": f"{column}: {value}",
+                            }
+                    log_entry["text_snippet"] = df.head().to_string()[:400]
+                    method = "excel_mapped"
+                elif filetype == "txt":
+                    content = file_bytes.decode("utf-8", errors="ignore")
+                    imported_data, import_evidence = importers.import_txt(content)
+                    log_entry["text_snippet"] = content[:400]
+                    method = "txt_kv"
+                elif filetype == "pdf":
+                    text, extracted, import_evidence = importers.import_pdf(file_bytes)
+                    imported_data = {**extracted}
+                    log_entry["text_snippet"] = text[:400]
+                    method = "pdf_regex"
+                elif filetype == "image":
+                    text, extracted, import_evidence, error = importers.import_image(file_bytes)
+                    imported_data = {**extracted}
+                    log_entry["text_snippet"] = text[:400]
+                    method = "ocr_regex"
+                    if error:
+                        raise ValueError(
+                            f"{error} Instale o Tesseract OCR e configure o PATH no Windows."
+                        )
                 else:
-                    mapped_values[key] = value
+                    raise ValueError("Formato de arquivo não suportado.")
 
-            apply_imported_values(mapped_values, import_evidence, overwrite_imports)
-            st.session_state.last_import_signature = signature
+                extracted_keys = list(imported_data.keys())
+                log_entry["status"] = "processed"
+                log_entry["extracted_keys"] = extracted_keys
+                log_entry["extracted_fields"] = imported_data
+                st.session_state.processed_fingerprints.add(fingerprint)
+                if avoid_persistent:
+                    with storage.get_connection() as conn:
+                        storage.ensure_imported_files_table(conn)
+                        storage.add_imported_file(conn, fingerprint, upload.name)
+                    st.session_state.persistent_fingerprints.add(fingerprint)
+
+                mapped_values: Dict[str, Any] = {}
+                for key, value in imported_data.items():
+                    if key == "dividendos":
+                        confidence = float(import_evidence.get("dividendos", {}).get("confidence", 0))
+                        if confidence < 0.7:
+                            mapped_values["d1"] = value
+                        else:
+                            mapped_values["dividendos_anuais"] = value
+                    else:
+                        mapped_values[key] = value
+
+                extractions.append(
+                    {
+                        "fields": mapped_values,
+                        "evidence": import_evidence,
+                        "filename": upload.name,
+                        "method": method,
+                    }
+                )
+            except Exception as exc:
+                log_entry["status"] = "error"
+                log_entry["errors"] = str(exc)
+                import_errors.append(str(exc))
+
+            st.session_state.import_log.append(log_entry)
+
+        if extractions:
+            merged, provenance, merged_evidence = merge_extractions(extractions)
+            st.session_state.import_provenance = provenance
+            apply_imported_values(merged, merged_evidence, overwrite_imports)
 
         if import_errors:
             for error in import_errors:
                 st.warning(error)
+
+        st.markdown("### Histórico de importações")
+        processed_count = len([item for item in st.session_state.import_log if item["status"] == "processed"])
+        skipped_count = len([item for item in st.session_state.import_log if item["status"] == "skipped_duplicate"])
+        st.write(f"Processados: {processed_count} • Duplicados ignorados: {skipped_count}")
+
+        for item in st.session_state.import_log:
+            status = item["status"]
+            status_label = {
+                "processed": "processado",
+                "skipped_duplicate": "ignorado (duplicado)",
+                "error": "erro",
+            }.get(status, status)
+            st.write(f"**{item['filename']}** — {status_label}")
+            if item.get("errors"):
+                st.caption(f"Erro: {item['errors']}")
+            with st.expander(f"Detalhes de {item['filename']}"):
+                st.caption("Trecho de texto extraído:")
+                st.code(item.get("text_snippet", ""), language="text")
+                st.caption("Campos extraídos:")
+                st.json(item.get("extracted_fields", {}))
+
+        confirm_clear = st.checkbox("Confirmo que desejo limpar o histórico de importação")
+        if st.button("Limpar histórico de importação"):
+            if confirm_clear:
+                st.session_state.processed_fingerprints = set()
+                st.session_state.import_log = []
+                st.session_state.import_provenance = {}
+                st.session_state.persistent_fingerprints = set()
+                st.session_state.persistent_fingerprints_loaded = False
+                if avoid_persistent:
+                    with storage.get_connection() as conn:
+                        storage.ensure_imported_files_table(conn)
+                        storage.clear_imported_files(conn)
+                st.success("Histórico de importação limpo.")
+            else:
+                st.warning("Confirme a limpeza do histórico antes de prosseguir.")
 
         with st.expander("O que foi detectado no arquivo"):
             if st.session_state.import_evidence:
@@ -319,6 +534,16 @@ def main() -> None:
         submitted = st.form_submit_button("Processar dados")
 
     if submitted:
+        roe_value = to_float(roe) or to_float(imported_data.get("roe", ""))
+        if roe_value is not None and roe_value > 1:
+            roe_value = roe_value / 100
+
+        margem_value = to_float(margem_seguranca) or 0.0
+        if 0 < margem_value <= 1:
+            margem_interna = margem_value
+        else:
+            margem_interna = margem_value / 100 if margem_value else 0.0
+
         inputs: Dict[str, Any] = {
             "ticker": ticker or imported_data.get("ticker", ""),
             "name": name or imported_data.get("name", ""),
@@ -340,10 +565,10 @@ def main() -> None:
             "capital_investido": to_float(capital_investido)
             or to_float(imported_data.get("capital_investido", "")),
             "receita": to_float(receita) or to_float(imported_data.get("receita", "")),
-            "roe": to_float(roe) or to_float(imported_data.get("roe", "")),
+            "roe": roe_value,
             "d1": to_float(d1) or to_float(imported_data.get("d1", "")),
             "tmr": to_float(tmr) or 0.0,
-            "margem_seguranca": (to_float(margem_seguranca) or 0.0) / 100,
+            "margem_seguranca": margem_interna,
             "notes": notes,
         }
 

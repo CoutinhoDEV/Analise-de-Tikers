@@ -23,6 +23,21 @@ def initialize_database() -> None:
         schema = SCHEMA_PATH.read_text(encoding="utf-8")
         with get_connection() as conn:
             conn.executescript(schema)
+    else:
+        with get_connection() as conn:
+            ensure_imported_files_table(conn)
+
+
+def ensure_imported_files_table(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS imported_files (
+            fingerprint TEXT PRIMARY KEY,
+            filename TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        """
+    )
 
 
 def insert_asset(conn: sqlite3.Connection, asset: Dict[str, Any]) -> int:
@@ -92,6 +107,23 @@ def log_event(conn: sqlite3.Connection, event_type: str, payload: Dict[str, Any]
         "INSERT INTO audit_log (event_type, timestamp, payload_json) VALUES (?, ?, ?)",
         (event_type, timestamp, json.dumps(payload, ensure_ascii=False)),
     )
+
+
+def add_imported_file(conn: sqlite3.Connection, fingerprint: str, filename: str) -> None:
+    timestamp = datetime.utcnow().isoformat()
+    conn.execute(
+        "INSERT OR IGNORE INTO imported_files (fingerprint, filename, created_at) VALUES (?, ?, ?)",
+        (fingerprint, filename, timestamp),
+    )
+
+
+def load_imported_files(conn: sqlite3.Connection) -> List[str]:
+    cursor = conn.execute("SELECT fingerprint FROM imported_files")
+    return [row["fingerprint"] for row in cursor.fetchall()]
+
+
+def clear_imported_files(conn: sqlite3.Connection) -> None:
+    conn.execute("DELETE FROM imported_files")
 
 
 def list_analyses(conn: sqlite3.Connection) -> List[sqlite3.Row]:

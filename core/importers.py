@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import re
+from pathlib import Path
 from typing import Dict, Tuple
 
 import fitz
@@ -80,6 +81,23 @@ def extract_fields_from_text(text: str, source: str) -> Tuple[Dict[str, float | 
 
 def import_excel(file_bytes: bytes) -> pd.DataFrame:
     return pd.read_excel(file_bytes, engine="openpyxl")
+
+
+def detect_file_type(filename: str, file_bytes: bytes) -> str:
+    suffix = Path(filename).suffix.lower()
+    if suffix == ".xlsx":
+        return "xlsx"
+    if suffix == ".txt":
+        return "txt"
+    if suffix == ".pdf" or file_bytes.startswith(b"%PDF"):
+        return "pdf"
+    if suffix in {".png", ".jpg", ".jpeg", ".webp"}:
+        return "image"
+    if file_bytes.startswith(b"\x89PNG") or file_bytes.startswith(b"\xff\xd8"):
+        return "image"
+    if file_bytes[:4] == b"RIFF" and file_bytes[8:12] == b"WEBP":
+        return "image"
+    return "unknown"
 
 
 def map_excel_row(df: pd.DataFrame, mapping: Dict[str, str], row_index: int = 0) -> Dict[str, str]:
