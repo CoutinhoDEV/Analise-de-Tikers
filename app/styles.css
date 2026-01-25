@@ -1,8 +1,85 @@
+:root {
+  --bg: #0B1220;
+  --panel: #0F1B33;
+  --panel-alt: #0C172C;
+  --text: #F3F5F7;
+  --text-secondary: #AAB2C0;
+  --gold: #D9A441;
+  --blue: #2BB3FF;
+}
+
+body, .stApp {
+  background-color: var(--bg);
+  color: var(--text);
+}
+
+section[data-testid="stSidebar"] {
+  background-color: var(--panel-alt);
+  color: var(--text);
+}
+
+h1, h2, h3, h4, h5, h6 {
+  color: var(--text);
+}
+
+.stMarkdown, .stText, .stCaption {
+  color: var(--text-secondary);
+}
+
+.stTextInput input, .stTextArea textarea, .stSelectbox select, .stNumberInput input {
+  background-color: var(--panel);
+  color: var(--text);
+  border: 1px solid #1b2b4a;
+}
+
+.stButton > button {
+  background-color: var(--gold);
+  color: #0B1220;
+  border: none;
+  font-weight: 600;
+}
+
+.stButton > button:hover {
+  background-color: #e3b24f;
+}
+
 .metric-value {
   font-size: 1.1rem;
   margin-bottom: 0.25rem;
+  color: var(--text);
 }
-button[title="Popover"] {
+
+.brand-box {
+  background: var(--panel);
+  border: 1px solid #1b2b4a;
+  border-radius: 12px;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+
+.version-chip {
+  display: inline-block;
+  background: #142445;
+  color: var(--gold);
+  border: 1px solid #2b3c5c;
+  border-radius: 999px;
+  padding: 4px 10px;
   font-size: 0.75rem;
-  padding: 0.1rem 0.3rem;
+  font-weight: 600;
+}
+
+.brand-title {
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.brand-title span {
+  color: var(--gold);
+}
+
+.brand-tagline {
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+  letter-spacing: 0.08rem;
 }

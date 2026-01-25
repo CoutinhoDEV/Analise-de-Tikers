@@ -56,6 +56,25 @@ def build_metrics_table(metrics: Dict[str, Any]) -> str:
     return f"<table><tr><th>Métrica</th><th>Valor</th></tr>{rows}</table>"
 
 
+def render_brand() -> None:
+    logo_path = Path(__file__).with_name("assets") / "logo_score_analitica.svg"
+    with st.sidebar:
+        st.markdown("<div class='brand-box'>", unsafe_allow_html=True)
+        if logo_path.exists():
+            svg_content = logo_path.read_text(encoding="utf-8")
+            st.markdown(svg_content, unsafe_allow_html=True)
+        else:
+            st.markdown(
+                """
+                <div class='brand-title'>Score <span>Analítica</span></div>
+                <div class='brand-tagline'>VALUATION • SCORE • FERRAMENTAS</div>
+                """,
+                unsafe_allow_html=True,
+            )
+        st.markdown(f"<div class='version-chip'>v{APP_VERSION}</div>", unsafe_allow_html=True)
+        st.markdown("</div>", unsafe_allow_html=True)
+
+
 def initialize_session_state() -> None:
     for key in FORM_FIELDS:
         st.session_state.setdefault(key, "")
@@ -136,12 +155,14 @@ def compute_metrics(inputs: Dict[str, Any]) -> Dict[str, Optional[float]]:
 
 
 def main() -> None:
-    st.set_page_config(page_title="Analítica de Investimentos", layout="wide")
+    st.set_page_config(page_title="Score Analítica", layout="wide")
     load_styles()
+    render_brand()
     storage.initialize_database()
     initialize_session_state()
 
-    st.title("Analítica de Investimentos")
+    st.title("Score Analítica")
+    st.caption("Valuation • Score • Ferramentas")
     st.write("Selecione a classe de ativo para iniciar a análise.")
 
     asset_class = st.selectbox("Classe de ativo", ASSET_CLASSES, key="asset_class_main")
