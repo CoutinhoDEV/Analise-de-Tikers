@@ -1,103 +1,86 @@
-"""Sistema de pontuação e componentes."""
+"""Cálculo de scores e Magic Formula."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from core.validators import safe_divide
 
 
-@dataclass
-class ScoreResult:
-    valuation: float
-    quality: float
-    magic_formula: float
-    total: float
+def calculate_ev(valor_mercado: Optional[float], divida_liquida: Optional[float], caixa: Optional[float]) -> Optional[float]:
+    if valor_mercado is None:
+        return None
+    divida = divida_liquida or 0.0
+    caixa_val = caixa or 0.0
+    return valor_mercado + divida - caixa_val
 
 
-def normalize_score(value: float, min_value: float, max_value: float) -> float:
-    if max_value <= min_value:
-        return 0.0
-    normalized = (value - min_value) / (max_value - min_value)
-    return max(0.0, min(1.0, normalized)) * 10
+def calculate_earnings_yield(ebit: Optional[float], ev: Optional[float]) -> Optional[float]:
+    return safe_divide(ebit, ev)
 
 
-def valuation_subscore(graham: Optional[float], bazin: Optional[float], projetivo: Optional[float]) -> float:
-    available = [v for v in (graham, bazin, projetivo) if v is not None]
-    if not available:
-        return 0.0
-    average = sum(available) / len(available)
-    return normalize_score(average, min_value=0, max_value=max(available))
+def calculate_roic(ebit: Optional[float], capital_investido: Optional[float]) -> Optional[float]:
+    return safe_divide(ebit, capital_investido)
 
 
-def quality_subscore(
-    margem_ebit: Optional[float],
-    roic: Optional[float],
-    roe: Optional[float],
-    divida_liquida_ebitda: Optional[float],
-) -> float:
-    score = 0.0
-    count = 0
-    for metric in (margem_ebit, roic, roe):
-        if metric is not None:
-            score += normalize_score(metric, 0, metric * 2)
-            count += 1
-    if divida_liquida_ebitda is not None:
-        score += normalize_score(3 - divida_liquida_ebitda, 0, 3)
-        count += 1
-    return score / count if count else 0.0
+def _rank_desc(values: List[Tuple[str, Optional[float]]]) -> Dict[str, int]:
+    scored = [(key, value) for key, value in values if value is not None]
+    scored.sort(key=lambda item: item[1], reverse=True)
+    rank_map: Dict[str, int] = {}
+    for idx, (key, _) in enumerate(scored, start=1):
+        rank_map[key] = idx
+    return rank_map
 
 
-def magic_formula_score(rank_sum: Optional[int], total_peers: Optional[int]) -> float:
-    if rank_sum is None or total_peers in (None, 0):
-        return 0.0
-    percentile = 1 - safe_divide(rank_sum, total_peers * 2)
-    if percentile is None:
-        return 0.0
-    if percentile >= 0.8:
-        return 10.0
-    if percentile >= 0.6:
-        return 8.0
-    if percentile >= 0.4:
-        return 6.0
-    if percentile >= 0.2:
-        return 4.0
-    return 2.0
+def _rank_to_score(rank_sum: int, total_items: int) -> int:
+    if total_items <= 0:
+        return 0
+    percentile = rank_sum / (2 * total_items)
+    if percentile <= 0.2:
+        return 3
+    if percentile <= 0.4:
+        return 2
+    if percentile <= 0.6:
+        return 1
+    return 0
 
 
-def _rank_desc(values: Iterable[Tuple[str, float]]) -> Dict[str, int]:
-    sorted_values = sorted(values, key=lambda item: item[1], reverse=True)
-    return {item_id: index + 1 for index, (item_id, _) in enumerate(sorted_values)}
+def magic_formula_scores(rows: List[Dict[str, Optional[float]]]) -> Dict[str, Dict[str, Optional[float]]]:
+    earnings_list: List[Tuple[str, Optional[float]]] = []
+    roic_list: List[Tuple[str, Optional[float]]] = []
+    for row in rows:
+        key = row.get("ticker") or row.get("id") or ""
+        earnings_list.append((key, row.get("earnings_yield")))
+        roic_list.append((key, row.get("roic")))
+
+    rank_ey = _rank_desc(earnings_list)
+    rank_roic = _rank_desc(roic_list)
+
+    results: Dict[str, Dict[str, Optional[float]]] = {}
+    total_items = max(len(rank_ey), len(rank_roic))
+    for key in {k for k, _ in earnings_list}:
+        ey_rank = rank_ey.get(key)
+        roic_rank = rank_roic.get(key)
+        if ey_rank is None or roic_rank is None:
+            results[key] = {
+                "earnings_yield": None,
+                "roic": None,
+                "magic_score": None,
+            }
+            continue
+        rank_sum = ey_rank + roic_rank
+        magic_score = _rank_to_score(rank_sum, total_items)
+        results[key] = {
+            "earnings_yield_rank": ey_rank,
+            "roic_rank": roic_rank,
+            "rank_sum": rank_sum,
+            "magic_score": magic_score,
+        }
+    return results
 
 
-def magic_formula_rank_sum(
-    items: List[Dict[str, Optional[float]]],
-    current_id: str,
-    ey_key: str = "Earnings Yield",
-    roic_key: str = "ROIC",
-) -> Tuple[Optional[int], int]:
-    filtered = [
-        (item["id"], item[ey_key], item[roic_key])
-        for item in items
-        if item.get(ey_key) is not None and item.get(roic_key) is not None
-    ]
-    if not filtered:
-        return None, 0
-
-    ey_ranks = _rank_desc([(item_id, ey) for item_id, ey, _ in filtered if ey is not None])
-    roic_ranks = _rank_desc([(item_id, roic) for item_id, _, roic in filtered if roic is not None])
-    if current_id not in ey_ranks or current_id not in roic_ranks:
-        return None, len(filtered)
-
-    rank_sum = ey_ranks[current_id] + roic_ranks[current_id]
-    return rank_sum, len(filtered)
-
-
-def total_score(valuation: float, quality: float, magic_formula: float) -> float:
-    return round((valuation * 0.4 + quality * 0.4 + magic_formula * 0.2), 2)
-
-
-def build_score_result(valuation: float, quality: float, magic_formula: float) -> ScoreResult:
-    total = total_score(valuation, quality, magic_formula)
-    return ScoreResult(valuation=valuation, quality=quality, magic_formula=magic_formula, total=total)
+def total_score(subscores: Dict[str, Optional[float]]) -> Optional[float]:
+    values = [value for value in subscores.values() if value is not None]
+    if not values:
+        return None
+    return round(sum(values) / len(values), 2)

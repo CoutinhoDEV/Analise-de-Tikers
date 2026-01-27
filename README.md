@@ -1,12 +1,9 @@
-# Analítica de Investimentos (pt-BR)
+# Score Analítica
 
-Projeto local para análise de investimentos com foco em ações (incluindo Small Caps brasileiras), FIIs, ETFs e renda fixa. A aplicação roda em Streamlit e salva todas as análises em SQLite, incluindo trilha de auditoria.
-
-## Requisitos
-- Python 3.11+
-- Windows (script de execução incluído)
+Aplicativo local em Streamlit para análise de investimentos com foco em ações, FIIs, ETFs e renda fixa.
 
 ## Como executar (Windows)
+
 1. Abra o Prompt de Comando na pasta do projeto.
 2. Execute:
 
@@ -14,27 +11,31 @@ Projeto local para análise de investimentos com foco em ações (incluindo Smal
 scripts\run.bat
 ```
 
-O Streamlit abrirá no navegador padrão.
+O script cria o ambiente virtual, instala dependências e inicia o Streamlit.
 
 ## Como importar dados
-- **Excel (.xlsx):** importe e mapeie colunas para campos como LPA, VPA, dividendos, etc.
-- **TXT (.txt):** formato `chave: valor` por linha.
-- **PDF (.pdf):** extração de texto com possibilidade de correção manual.
 
-## Como funciona a pontuação
-O score total é normalizado de 0 a 10 e é composto por:
-- **Valoração:** Graham + Bazin + Preço-teto projetivo.
-- **Qualidade:** margens, ROE/ROIC e alavancagem.
-- **Magic Formula:** ranking de Earnings Yield e ROIC.
+- Use o uploader para arquivos `.xlsx`, `.txt`, `.pdf` ou imagens (`.png`, `.jpg`, `.jpeg`, `.webp`).
+- O app tenta detectar campos automaticamente e preenche o formulário.
+- Use o painel “O que foi detectado no arquivo” para ver evidências e confiança.
+
+## Como funciona o score
+
+- **Valuation**: Graham, Bazin e Preço Teto Projetivo.
+- **Qualidade**: ROIC e indicadores operacionais.
+- **Magic Formula**: ranking por Earnings Yield e ROIC.
+- **Total**: média dos sub-scores disponíveis.
 
 ## Onde os dados são armazenados
-O banco SQLite fica em `data/analises.db`. As tabelas são definidas em `schema.sql` e criadas automaticamente no primeiro uso.
 
-## Como adicionar novos termos ao glossário
-Edite `app/glossary.py` e inclua uma nova entrada com os campos:
+- Banco SQLite local: `local.db`.
+- Relatórios HTML em `output/reports`.
+
+## Como adicionar termos ao glossário
+
+Edite `app/glossary.py` e inclua a nova chave com:
+
 - `responde`
 - `como_interpretar`
 - `formula`
 - `armadilhas`
-
-Qualquer métrica exibida na UI deve ter uma chave correspondente no glossário, caso contrário a aplicação interrompe a renderização da métrica.

@@ -3,46 +3,60 @@
 from __future__ import annotations
 
 from datetime import datetime
-from pathlib import Path
-from typing import Dict
+from typing import Dict, Optional
 
 from core.constants import REPORTS_DIR
 
 
-def build_report_html(context: Dict[str, str]) -> str:
-    generated_at = datetime.now().strftime("%d/%m/%Y %H:%M")
+def render_report(
+    asset_name: str,
+    ticker: str,
+    metrics: Dict[str, Optional[float]],
+    scores: Dict[str, Optional[float]],
+    notes: str,
+) -> str:
+    created_at = datetime.now().strftime("%d/%m/%Y %H:%M")
+    rows = "".join(
+        f"<tr><td>{key}</td><td>{value if value is not None else 'Não informado'}</td></tr>"
+        for key, value in metrics.items()
+    )
+    score_rows = "".join(
+        f"<tr><td>{key}</td><td>{value if value is not None else 'Não informado'}</td></tr>"
+        for key, value in scores.items()
+    )
     return f"""
-    <html lang='pt-BR'>
-    <head>
-      <meta charset='utf-8'/>
-      <title>Relatório de Análise</title>
-      <style>
-        body {{ font-family: Arial, sans-serif; margin: 24px; }}
-        h1, h2 {{ color: #1f3b4d; }}
-        .summary {{ background: #f2f6f9; padding: 12px; border-radius: 8px; }}
-        table {{ width: 100%; border-collapse: collapse; margin-top: 12px; }}
-        th, td {{ border: 1px solid #ddd; padding: 8px; text-align: left; }}
-      </style>
-    </head>
-    <body>
-      <h1>Resumo Executivo</h1>
-      <div class='summary'>
-        <p><strong>Ativo:</strong> {context['asset']}</p>
-        <p><strong>Classe:</strong> {context['asset_class']}</p>
-        <p><strong>Pontuação total:</strong> {context['total_score']}</p>
-        <p><strong>Comentário:</strong> {context['notes']}</p>
-        <p><strong>Gerado em:</strong> {generated_at}</p>
-      </div>
-
-      <h2>Anexo - Fórmulas e valores</h2>
-      {context['metrics_table']}
-    </body>
+    <html>
+      <head>
+        <meta charset='utf-8'/>
+        <title>Relatório - {ticker}</title>
+        <style>
+          body {{ font-family: Arial, sans-serif; background: #0B1220; color: #F3F5F7; }}
+          h1, h2 {{ color: #D9A441; }}
+          table {{ width: 100%; border-collapse: collapse; }}
+          td, th {{ padding: 8px; border-bottom: 1px solid #23304D; }}
+        </style>
+      </head>
+      <body>
+        <h1>Resumo Executivo</h1>
+        <p><strong>Ativo:</strong> {asset_name} ({ticker})</p>
+        <p><strong>Data:</strong> {created_at}</p>
+        <p><strong>Notas:</strong> {notes or 'Sem observações.'}</p>
+        <h2>Scores</h2>
+        <table>
+          <tr><th>Componente</th><th>Valor</th></tr>
+          {score_rows}
+        </table>
+        <h2>Apêndice de Métricas</h2>
+        <table>
+          <tr><th>Métrica</th><th>Valor</th></tr>
+          {rows}
+        </table>
+      </body>
     </html>
     """
 
 
-def save_report(html: str, filename: str) -> Path:
-    REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+def save_report(html: str, filename: str) -> str:
     path = REPORTS_DIR / filename
     path.write_text(html, encoding="utf-8")
-    return path
+    return str(path)

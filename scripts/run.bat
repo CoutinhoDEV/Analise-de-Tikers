@@ -1,7 +1,8 @@
 @echo off
 setlocal
 
-cd /d "%~dp0.."
+set PROJECT_DIR=%~dp0\..
+pushd %PROJECT_DIR%
 
 if not exist venv (
   echo Criando ambiente virtual...
@@ -10,20 +11,11 @@ if not exist venv (
 
 call venv\Scripts\activate
 
-if not exist venv\Scripts\python.exe (
-  echo Nao foi possivel ativar o ambiente virtual.
-  pause
-  exit /b 1
-)
-
 echo Instalando dependencias...
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+pip install -r requirements.txt
 
-echo Iniciando a aplicacao Streamlit...
-python -m streamlit run app\app.py
+echo Iniciando Streamlit...
+python -m streamlit run app/app.py
 
-echo A aplicacao foi encerrada. Pressione qualquer tecla para sair.
 pause
-
-endlocal
+popd

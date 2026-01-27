@@ -1,4 +1,4 @@
-"""Modelos de dados principais."""
+"""Modelos de dados básicos."""
 
 from __future__ import annotations
 

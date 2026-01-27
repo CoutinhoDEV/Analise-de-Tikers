@@ -1,147 +1,145 @@
-"""Persistência em SQLite e auditoria."""
+"""Persistência local usando SQLite."""
 
 from __future__ import annotations
 
 import json
 import sqlite3
 from datetime import datetime
-from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Dict, List, Optional
 
 from core.constants import DB_PATH, SCHEMA_PATH
 
 
-def get_connection() -> sqlite3.Connection:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    return conn
+def _connect() -> sqlite3.Connection:
+    return sqlite3.connect(DB_PATH)
 
 
-def initialize_database() -> None:
-    if not DB_PATH.exists():
-        schema = SCHEMA_PATH.read_text(encoding="utf-8")
-        with get_connection() as conn:
-            conn.executescript(schema)
-    else:
-        with get_connection() as conn:
-            ensure_imported_files_table(conn)
+def init_db() -> None:
+    with _connect() as conn:
+        conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
 
 
-def ensure_imported_files_table(conn: sqlite3.Connection) -> None:
-    conn.execute(
-        """
-        CREATE TABLE IF NOT EXISTS imported_files (
-            fingerprint TEXT PRIMARY KEY,
-            filename TEXT NOT NULL,
-            created_at TEXT NOT NULL
-        );
-        """
-    )
-
-
-def insert_asset(conn: sqlite3.Connection, asset: Dict[str, Any]) -> int:
-    cursor = conn.execute(
-        """
-        INSERT INTO assets (ticker, name, sector, subsector, segment, asset_class)
-        VALUES (?, ?, ?, ?, ?, ?)
-        """,
-        (
-            asset["ticker"],
-            asset["name"],
-            asset["sector"],
-            asset["subsector"],
-            asset["segment"],
-            asset["asset_class"],
-        ),
-    )
-    return int(cursor.lastrowid)
-
-
-def find_asset(conn: sqlite3.Connection, ticker: str) -> Optional[int]:
-    cursor = conn.execute("SELECT asset_id FROM assets WHERE ticker = ?", (ticker,))
-    row = cursor.fetchone()
-    return int(row["asset_id"]) if row else None
-
-
-def insert_analysis(
-    conn: sqlite3.Connection,
-    asset_id: int,
-    parameters: Dict[str, Any],
-    notes: str,
-    version: str,
-) -> int:
-    timestamp = datetime.utcnow().isoformat()
-    cursor = conn.execute(
-        """
-        INSERT INTO analyses (asset_id, timestamp, parameters_json, notes, version)
-        VALUES (?, ?, ?, ?, ?)
-        """,
-        (asset_id, timestamp, json.dumps(parameters, ensure_ascii=False), notes, version),
-    )
-    return int(cursor.lastrowid)
-
-
-def insert_metrics(conn: sqlite3.Connection, analysis_id: int, metrics: Iterable[Dict[str, Any]]) -> None:
-    conn.executemany(
-        """
-        INSERT INTO metrics (analysis_id, metric_key, metric_value, unit, source)
-        VALUES (?, ?, ?, ?, ?)
-        """,
-        [
+def upsert_asset(asset: Dict[str, str]) -> int:
+    with _connect() as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO assets (ticker, name, sector, subsector, segment, asset_class)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(ticker) DO UPDATE SET
+              name=excluded.name,
+              sector=excluded.sector,
+              subsector=excluded.subsector,
+              segment=excluded.segment,
+              asset_class=excluded.asset_class
+            """,
             (
-                analysis_id,
-                metric["metric_key"],
-                metric.get("metric_value"),
-                metric.get("unit", ""),
-                metric.get("source", "manual"),
+                asset.get("ticker"),
+                asset.get("name"),
+                asset.get("sector"),
+                asset.get("subsector"),
+                asset.get("segment"),
+                asset.get("asset_class"),
+            ),
+        )
+        asset_id = cursor.lastrowid
+        if asset_id == 0:
+            asset_id = conn.execute(
+                "SELECT asset_id FROM assets WHERE ticker = ?", (asset.get("ticker"),)
+            ).fetchone()[0]
+        return int(asset_id)
+
+
+def insert_analysis(asset_id: int, parameters: Dict[str, object], notes: str, version: str) -> int:
+    with _connect() as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO analyses (asset_id, timestamp, parameters_json, notes, version)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                asset_id,
+                datetime.utcnow().isoformat(),
+                json.dumps(parameters, ensure_ascii=False),
+                notes,
+                version,
+            ),
+        )
+        return int(cursor.lastrowid)
+
+
+def insert_metrics(analysis_id: int, metrics: Dict[str, Optional[float]]) -> None:
+    with _connect() as conn:
+        for key, value in metrics.items():
+            conn.execute(
+                """
+                INSERT INTO metrics (analysis_id, metric_key, metric_value, unit, source)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (analysis_id, key, value, "", "user"),
             )
-            for metric in metrics
-        ],
-    )
 
 
-def log_event(conn: sqlite3.Connection, event_type: str, payload: Dict[str, Any]) -> None:
-    timestamp = datetime.utcnow().isoformat()
-    conn.execute(
-        "INSERT INTO audit_log (event_type, timestamp, payload_json) VALUES (?, ?, ?)",
-        (event_type, timestamp, json.dumps(payload, ensure_ascii=False)),
-    )
+def add_audit_log(event_type: str, payload: Dict[str, object]) -> None:
+    with _connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO audit_log (event_type, timestamp, payload_json)
+            VALUES (?, ?, ?)
+            """,
+            (event_type, datetime.utcnow().isoformat(), json.dumps(payload, ensure_ascii=False)),
+        )
 
 
-def add_imported_file(conn: sqlite3.Connection, fingerprint: str, filename: str) -> None:
-    timestamp = datetime.utcnow().isoformat()
-    conn.execute(
-        "INSERT OR IGNORE INTO imported_files (fingerprint, filename, created_at) VALUES (?, ?, ?)",
-        (fingerprint, filename, timestamp),
-    )
+def list_assets() -> List[Dict[str, str]]:
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT asset_id, ticker, name, sector, subsector, segment, asset_class FROM assets"
+        ).fetchall()
+    return [
+        {
+            "asset_id": row[0],
+            "ticker": row[1],
+            "name": row[2],
+            "sector": row[3],
+            "subsector": row[4],
+            "segment": row[5],
+            "asset_class": row[6],
+        }
+        for row in rows
+    ]
 
 
-def load_imported_files(conn: sqlite3.Connection) -> List[str]:
-    cursor = conn.execute("SELECT fingerprint FROM imported_files")
-    return [row["fingerprint"] for row in cursor.fetchall()]
+def get_latest_metrics_by_sector(sector: str, subsector: str) -> List[Dict[str, Optional[float]]]:
+    query = """
+        SELECT a.ticker, a.sector, a.subsector, m.metric_key, m.metric_value
+        FROM assets a
+        JOIN analyses an ON an.asset_id = a.asset_id
+        JOIN metrics m ON m.analysis_id = an.analysis_id
+        WHERE an.timestamp = (
+            SELECT MAX(timestamp) FROM analyses WHERE asset_id = a.asset_id
+        ) AND a.sector = ?
+    """
+    with _connect() as conn:
+        rows = conn.execute(query, (sector,)).fetchall()
+    aggregated: Dict[str, Dict[str, Optional[float]]] = {}
+    for ticker, sec, sub, key, value in rows:
+        if subsector and sub != subsector:
+            continue
+        entry = aggregated.setdefault(ticker, {"ticker": ticker, "sector": sec, "subsector": sub})
+        entry[key] = value
+    return list(aggregated.values())
 
 
-def clear_imported_files(conn: sqlite3.Connection) -> None:
-    conn.execute("DELETE FROM imported_files")
+def save_imported_file(fingerprint: str, filename: str) -> None:
+    with _connect() as conn:
+        conn.execute(
+            """INSERT OR IGNORE INTO imported_files (fingerprint, filename, created_at)
+            VALUES (?, ?, ?)""",
+            (fingerprint, filename, datetime.utcnow().isoformat()),
+        )
 
 
-def list_analyses(conn: sqlite3.Connection) -> List[sqlite3.Row]:
-    cursor = conn.execute(
-        """
-        SELECT analyses.analysis_id, analyses.timestamp, assets.ticker, assets.name, assets.sector,
-               assets.subsector, assets.segment, assets.asset_class
-        FROM analyses
-        JOIN assets ON analyses.asset_id = assets.asset_id
-        ORDER BY analyses.timestamp DESC
-        """
-    )
-    return cursor.fetchall()
-
-
-def load_metrics(conn: sqlite3.Connection, analysis_id: int) -> List[sqlite3.Row]:
-    cursor = conn.execute(
-        "SELECT metric_key, metric_value, unit, source FROM metrics WHERE analysis_id = ?",
-        (analysis_id,),
-    )
-    return cursor.fetchall()
+def list_imported_fingerprints() -> List[str]:
+    with _connect() as conn:
+        rows = conn.execute("SELECT fingerprint FROM imported_files").fetchall()
+    return [row[0] for row in rows]

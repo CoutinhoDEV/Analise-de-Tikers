@@ -1,53 +1,28 @@
-"""Componentes reutilizáveis de UI para métricas e glossário."""
+"""Componentes de UI reutilizáveis."""
 
 from __future__ import annotations
-
-from typing import Optional
 
 import streamlit as st
 
 from glossary import get_glossary_entry
 
 
-def render_metric(
-    label: str,
-    value: Optional[float | int | str],
-    glossary_key: str,
-    fmt: Optional[str] = None,
-    unit: Optional[str] = None,
-) -> None:
-    """Renderiza uma métrica com popover obrigatório do glossário.
+def render_metric(label: str, value: str, glossary_key: str, fmt: str | None = None, unit: str | None = None) -> None:
+    entry = get_glossary_entry(glossary_key)
+    display_value = value
+    if fmt and value not in ("", None, "Não informado"):
+        display_value = fmt.format(value)
+    if unit and display_value not in ("", None, "Não informado"):
+        display_value = f"{display_value} {unit}"
 
-    Se a chave do glossário não existir, uma exceção é levantada e a métrica não é renderizada.
-    """
-    glossary_entry = get_glossary_entry(glossary_key)
-
-    if value is None or value == "":
-        display_value = "Não informado"
-    else:
-        if fmt:
-            try:
-                display_value = fmt.format(value)
-            except (ValueError, TypeError):
-                display_value = str(value)
-        else:
-            display_value = str(value)
-        if unit:
-            display_value = f"{display_value} {unit}"
-
-    cols = st.columns([8, 1])
-    with cols[0]:
-        st.markdown(f"**{label}**")
+    with st.container():
+        col_label, col_help = st.columns([0.9, 0.1])
+        with col_label:
+            st.markdown(f"<div class='metric-label'>{label}</div>", unsafe_allow_html=True)
+        with col_help:
+            with st.popover("❓"):
+                st.markdown(f"**O que esse indicador responde?**\n\n{entry['responde']}")
+                st.markdown(f"**Como interpretar?**\n\n{entry['como_interpretar']}")
+                st.markdown(f"**Fórmula (se aplicável)**\n\n{entry['formula']}")
+                st.markdown(f"**Armadilhas comuns**\n\n{entry['armadilhas']}")
         st.markdown(f"<div class='metric-value'>{display_value}</div>", unsafe_allow_html=True)
-
-    with cols[1]:
-        pop = st.popover("❓")
-        with pop:
-            st.markdown("#### O que esse indicador responde?")
-            st.write(glossary_entry["responde"])
-            st.markdown("#### Como interpretar?")
-            st.write(glossary_entry["como_interpretar"])
-            st.markdown("#### Fórmula (se aplicável)")
-            st.write(glossary_entry["formula"] or "Não aplicável")
-            st.markdown("#### Armadilhas comuns")
-            st.write(glossary_entry["armadilhas"])
