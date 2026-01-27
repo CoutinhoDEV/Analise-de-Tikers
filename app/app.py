@@ -11,7 +11,7 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
-from app.ui_components import render_metric
+from ui_components import render_metric
 from core import importers, peers, reports, scoring, storage, valuation
 from core.constants import APP_VERSION
 from core.validators import safe_divide, to_float

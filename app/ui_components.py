@@ -6,7 +6,7 @@ from typing import Optional
 
 import streamlit as st
 
-from app.glossary import get_glossary_entry
+from glossary import get_glossary_entry
 
 
 def render_metric(
