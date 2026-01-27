@@ -36,6 +36,7 @@ FORM_FIELDS = [
     "capital_investido",
     "receita",
     "roe",
+    "indice_basileia",
     "imobilizacao",
     "patrimonio_liquido",
     "d1",
@@ -62,6 +63,9 @@ ALIAS_MAP = {
     "lpa": "lpa",
     "vpa": "vpa",
     "roe": "roe",
+    "indice_basileia": "indice_basileia",
+    "índice de basileia": "indice_basileia",
+    "índice de basiléia": "indice_basileia",
     "ebit": "ebit",
     "ebitda": "ebitda",
     "valor_mercado": "valor_mercado",
@@ -210,6 +214,7 @@ def compute_metrics(inputs: Dict[str, Any]) -> Dict[str, Optional[float]]:
     receita = inputs.get("receita")
     imobilizacao = inputs.get("imobilizacao")
     patrimonio_liquido = inputs.get("patrimonio_liquido")
+    indice_basileia = inputs.get("indice_basileia")
 
     ev = None
     if market_cap is not None:
@@ -239,7 +244,8 @@ def compute_metrics(inputs: Dict[str, Any]) -> Dict[str, Optional[float]]:
         "Bazin": bazin,
         "Preço-teto projetivo": projetivo,
         "Earnings Yield": magic.earnings_yield,
-        "Basiléia Imobilização": safe_divide(imobilizacao, patrimonio_liquido)
+        "Índice de Basiléia": indice_basileia,
+        "Índice de imobilização": safe_divide(imobilizacao, patrimonio_liquido)
         if imobilizacao is not None
         else None,
     }
@@ -356,11 +362,12 @@ def main() -> None:
                         "divida_liquida",
                         "caixa",
                         "capital_investido",
-                        "receita",
-                        "roe",
-                        "imobilizacao",
-                        "patrimonio_liquido",
-                    ]
+                    "receita",
+                    "roe",
+                    "indice_basileia",
+                    "imobilizacao",
+                    "patrimonio_liquido",
+                ]
                     mapping: Dict[str, str] = {}
                     st.write(f"Mapeie as colunas para {upload.name}:")
                     for field in mapping_fields:
@@ -540,6 +547,7 @@ def main() -> None:
             roe = st.text_input("ROE", key="roe")
             d1 = st.text_input("Dividendos projetados D1 (R$)", key="d1")
         with col6:
+            indice_basileia = st.text_input("Índice de Basiléia (%)", key="indice_basileia")
             imobilizacao = st.text_input("Imobilização (R$)", key="imobilizacao")
             patrimonio_liquido = st.text_input("Patrimônio Líquido (R$)", key="patrimonio_liquido")
             tmr = st.text_input("TMR (taxa mínima de retorno)", key="tmr")
@@ -581,6 +589,8 @@ def main() -> None:
             or to_float(imported_data.get("capital_investido", "")),
             "receita": to_float(receita) or to_float(imported_data.get("receita", "")),
             "roe": roe_value,
+            "indice_basileia": to_float(indice_basileia)
+            or to_float(imported_data.get("indice_basileia", "")),
             "imobilizacao": to_float(imobilizacao)
             or to_float(imported_data.get("imobilizacao", "")),
             "patrimonio_liquido": to_float(patrimonio_liquido)
@@ -682,9 +692,15 @@ def main() -> None:
         if "banco" in (inputs.get("sector", "").lower()):
             st.markdown("### Indicadores bancários")
             render_metric(
-                "Índice de Basiléia de imobilização",
-                metrics.get("Basiléia Imobilização"),
-                "basileia_imobilizacao",
+                "Índice de Basiléia",
+                metrics.get("Índice de Basiléia"),
+                "indice_basileia",
+                fmt="{:.2%}",
+            )
+            render_metric(
+                "Índice de imobilização",
+                metrics.get("Índice de imobilização"),
+                "indice_imobilizacao",
                 fmt="{:.2%}",
             )
 

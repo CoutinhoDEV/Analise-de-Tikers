@@ -222,8 +222,14 @@ GLOSSARY: Dict[str, Dict[str, str]] = {
         "formula": "Soma dos valores / número de observações.",
         "armadilhas": "Outliers podem distorcer a média.",
     },
-    "basileia_imobilizacao": {
-        "responde": "Quanto do patrimônio líquido está imobilizado em ativos permanentes em bancos.",
+    "indice_basileia": {
+        "responde": "Nível de capitalização regulatória do banco.",
+        "como_interpretar": "Valores mais altos indicam maior solvência e folga de capital.",
+        "formula": "Índice divulgado pelo banco conforme regulação do Bacen.",
+        "armadilhas": "Comparar bancos com perfis de risco semelhantes.",
+    },
+    "indice_imobilizacao": {
+        "responde": "Quanto do patrimônio líquido está imobilizado em ativos permanentes.",
         "como_interpretar": "Quanto menor, maior a folga de capital para operações financeiras.",
         "formula": "Imobilização / Patrimônio líquido.",
         "armadilhas": "Comparar apenas com bancos do mesmo porte e regulação.",
