@@ -20,6 +20,8 @@ FIELD_PATTERNS = {
     "vpa": [r"vpa", r"valor\s+patrimonial\s+por\s+a[çc][aã]o"],
     "roe": [r"roe"],
     "dividendos": [r"dividendos", r"jcp"],
+    "imobilizacao": [r"imobiliza[çc][aã]o"],
+    "patrimonio_liquido": [r"patrim[oô]nio\s+l[ií]quido", r"\bpl\b"],
 }
 
 

@@ -222,6 +222,12 @@ GLOSSARY: Dict[str, Dict[str, str]] = {
         "formula": "Soma dos valores / número de observações.",
         "armadilhas": "Outliers podem distorcer a média.",
     },
+    "basileia_imobilizacao": {
+        "responde": "Quanto do patrimônio líquido está imobilizado em ativos permanentes em bancos.",
+        "como_interpretar": "Quanto menor, maior a folga de capital para operações financeiras.",
+        "formula": "Imobilização / Patrimônio líquido.",
+        "armadilhas": "Comparar apenas com bancos do mesmo porte e regulação.",
+    },
 }
 
 

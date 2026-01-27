@@ -36,6 +36,8 @@ FORM_FIELDS = [
     "capital_investido",
     "receita",
     "roe",
+    "imobilizacao",
+    "patrimonio_liquido",
     "d1",
     "tmr",
     "margem_seguranca",
@@ -75,6 +77,10 @@ ALIAS_MAP = {
     "subsector": "subsector",
     "segment": "segment",
     "notes": "notes",
+    "imobilizacao": "imobilizacao",
+    "imobilização": "imobilizacao",
+    "patrimonio_liquido": "patrimonio_liquido",
+    "patrimônio líquido": "patrimonio_liquido",
 }
 
 
@@ -202,6 +208,8 @@ def compute_metrics(inputs: Dict[str, Any]) -> Dict[str, Optional[float]]:
     cash = inputs.get("caixa")
     capital_investido = inputs.get("capital_investido")
     receita = inputs.get("receita")
+    imobilizacao = inputs.get("imobilizacao")
+    patrimonio_liquido = inputs.get("patrimonio_liquido")
 
     ev = None
     if market_cap is not None:
@@ -231,6 +239,9 @@ def compute_metrics(inputs: Dict[str, Any]) -> Dict[str, Optional[float]]:
         "Bazin": bazin,
         "Preço-teto projetivo": projetivo,
         "Earnings Yield": magic.earnings_yield,
+        "Basiléia Imobilização": safe_divide(imobilizacao, patrimonio_liquido)
+        if imobilizacao is not None
+        else None,
     }
 
     valuation_score = scoring.valuation_subscore(graham, bazin, projetivo)
@@ -347,6 +358,8 @@ def main() -> None:
                         "capital_investido",
                         "receita",
                         "roe",
+                        "imobilizacao",
+                        "patrimonio_liquido",
                     ]
                     mapping: Dict[str, str] = {}
                     st.write(f"Mapeie as colunas para {upload.name}:")
@@ -527,6 +540,8 @@ def main() -> None:
             roe = st.text_input("ROE", key="roe")
             d1 = st.text_input("Dividendos projetados D1 (R$)", key="d1")
         with col6:
+            imobilizacao = st.text_input("Imobilização (R$)", key="imobilizacao")
+            patrimonio_liquido = st.text_input("Patrimônio Líquido (R$)", key="patrimonio_liquido")
             tmr = st.text_input("TMR (taxa mínima de retorno)", key="tmr")
             margem_seguranca = st.text_input("Margem de segurança (%)", key="margem_seguranca")
             notes = st.text_area("Notas do analista", key="notes")
@@ -566,6 +581,10 @@ def main() -> None:
             or to_float(imported_data.get("capital_investido", "")),
             "receita": to_float(receita) or to_float(imported_data.get("receita", "")),
             "roe": roe_value,
+            "imobilizacao": to_float(imobilizacao)
+            or to_float(imported_data.get("imobilizacao", "")),
+            "patrimonio_liquido": to_float(patrimonio_liquido)
+            or to_float(imported_data.get("patrimonio_liquido", "")),
             "d1": to_float(d1) or to_float(imported_data.get("d1", "")),
             "tmr": to_float(tmr) or 0.0,
             "margem_seguranca": margem_interna,
@@ -658,6 +677,15 @@ def main() -> None:
             )
             render_metric(
                 "Earnings Yield", metrics.get("Earnings Yield"), "earnings_yield", fmt="{:.2%}"
+            )
+
+        if "banco" in (inputs.get("sector", "").lower()):
+            st.markdown("### Indicadores bancários")
+            render_metric(
+                "Índice de Basiléia de imobilização",
+                metrics.get("Basiléia Imobilização"),
+                "basileia_imobilizacao",
+                fmt="{:.2%}",
             )
 
         st.markdown("### Comparação por pares")
